@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مواقيتي</title>
+<style>
+:root{--bg:#1d2538;--card:#394a66;--red:#e4484f;--text:#fff;--mute:#a9b4c7}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+button{user-select:none;-webkit-user-select:none}
+body{background:var(--bg);color:var(--text);font-family:system-ui,sans-serif;padding:16px 16px 90px}
+section{display:none}
+section.on{display:block}
+h1{font-size:1.6rem;margin-bottom:14px}
+.center{text-align:center}
+.mute{color:var(--mute);margin:8px 0}
+#next{font-size:2.6rem;color:var(--red);font-weight:700}
+#count{font-size:3.4rem;font-weight:700;font-variant-numeric:tabular-nums;direction:ltr}
+.row{display:flex;justify-content:space-between;align-items:center;background:var(--card);border-radius:14px;padding:16px;margin-top:10px}
+.row.now{background:var(--red)}
+button{font:inherit;color:var(--text);background:var(--card);border:0;border-radius:14px;padding:14px;cursor:pointer}
+.zikr{display:block;width:100%;margin-top:10px;line-height:1.9;text-align:right}
+.zikr.done{opacity:.4}
+#dial{width:240px;height:240px;border:14px solid var(--red);border-radius:50%;margin:30px auto;position:relative}
+#arrow{position:absolute;inset:0;text-align:center;font-size:4rem;transition:transform .2s}
+#beads{width:230px;height:230px;border-radius:50%;font-size:4rem;display:block;margin:30px auto;background:var(--red)}
+nav{position:fixed;bottom:0;right:0;left:0;display:flex;background:var(--bg);border-top:1px solid var(--card)}
+nav button{flex:1;background:none;color:var(--mute);border-radius:0;padding:18px 0}
+nav button.on{color:var(--red);font-weight:700}
+</style>
+</head>
+<body>
+
+<section id="times" class="on center">
+  <button id="locate">نقادة، مصر (اضغط لتحديث الموقع)</button>
+  <p class="mute">باقي على</p>
+  <div id="next"></div>
+  <div id="count"></div>
+  <p class="mute" id="date"></p>
+  <div id="list"></div>
+  <div class="row"><button id="play">تجربة صوت الأذان</button><button id="stop">إيقاف</button></div>
+  <p class="mute" id="soundMsg">اضغط تجربة مرة بعد فتح التطبيق عشان الأذان يشتغل في وقته</p>
+  <details class="row"><summary>نص الأذان</summary>
+    <p style="line-height:2.2">الله أكبر الله أكبر، الله أكبر الله أكبر<br>
+    أشهد أن لا إله إلا الله، أشهد أن لا إله إلا الله<br>
+    أشهد أن محمداً رسول الله، أشهد أن محمداً رسول الله<br>
+    حي على الصلاة، حي على الصلاة<br>
+    حي على الفلاح، حي على الفلاح<br>
+    (في الفجر: الصلاة خير من النوم، الصلاة خير من النوم)<br>
+    الله أكبر الله أكبر<br>
+    لا إله إلا الله</p>
+  </details>
+  <audio id="adhan" src="adhan.mp3" preload="auto"></audio>
+</section>
+
+<section id="azkar">
+  <h1>الأذكار</h1>
+  <p class="mute">اضغط على الذكر في كل مرة تقوله</p>
+  <div id="azkarList"></div>
+</section>
+
+<section id="qibla" class="center">
+  <h1>القبلة</h1>
+  <div id="dial"><div id="arrow">⬆</div></div>
+  <p id="angle"></p>
+  <p class="mute" id="hint">امسك الموبايل مستوي وبعيد عن أي مغناطيس</p>
+  <button id="compass">تشغيل البوصلة</button>
+</section>
+
+<section id="sebha" class="center">
+  <h1>السبحة</h1>
+  <button id="beads">0</button>
+  <button id="reset">تصفير</button>
+</section>
+
+<nav>
+  <button data-go="times" class="on">المواقيت</button>
+  <button data-go="azkar">الأذكار</button>
+  <button data-go="qibla">القبلة</button>
+  <button data-go="sebha">السبحة</button>
+</nav>
+
+<script>
+const $ = id => document.getElementById(id);
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+let pos = load('pos', { lat: 25.90, lng: 32.72 });
+
+/* التنقل */
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('section, nav button').forEach(e => e.classList.remove('on'));
+  b.classList.add('on');
+  $(b.dataset.go).classList.add('on');
+});
+
+/* حساب المواقيت: طريقة الهيئة المصرية (فجر 19.5 ، عشاء 17.5) */
+const R = Math.PI / 180;
+const sin = d => Math.sin(d * R), cos = d => Math.cos(d * R), tan = d => Math.tan(d * R);
+
+function prayers(date) {
+  const noonUTC = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12);
+  const n = noonUTC / 86400000 + 2440587.5 - 2451545 - pos.lng / 360;
+  const g = 357.529 + 0.98560028 * n;
+  const q = 280.459 + 0.98564736 * n;
+  const L = q + 1.915 * sin(g) + 0.020 * sin(2 * g);
+  const e = 23.439 - 0.00000036 * n;
+  const dec = Math.asin(sin(e) * sin(L)) / R;
+  const ra = Math.atan2(cos(e) * sin(L), cos(L)) / R;
+  const eq = ((q - ra + 540) % 360 - 180) / 15;           // معادلة الزمن بالساعات
+  const noon = 12 - eq - pos.lng / 15;                    // بتوقيت UTC
+  const span = alt => Math.acos((sin(alt) - sin(pos.lat) * sin(dec)) / (cos(pos.lat) * cos(dec))) / R / 15;
+  const asrAlt = Math.atan(1 / (1 + tan(Math.abs(pos.lat - dec)))) / R;
+  const at = h => new Date(noonUTC + (h - 12) * 3600000);
+  return [
+    ['الفجر', at(noon - span(-19.5))],
+    ['الشروق', at(noon - span(-0.833))],
+    ['الظهر', at(noon)],
+    ['العصر', at(noon + span(asrAlt))],
+    ['المغرب', at(noon + span(-0.833))],
+    ['العشاء', at(noon + span(-17.5))]
+  ];
+}
+
+let waiting = null;
+function playAdhan() {
+  $('adhan').currentTime = 0;
+  $('adhan').play().catch(() => $('soundMsg').textContent = 'الصوت ما اشتغلش: اتأكد إن adhan.mp3 جنب index.html');
+}
+$('play').onclick = playAdhan;
+$('stop').onclick = () => $('adhan').pause();
+
+function tick() {
+  const now = new Date();
+  const today = prayers(now);
+  let next = today.find(p => p[1] > now && p[0] !== 'الشروق');
+  if (!next) {
+    const t = new Date(now); t.setDate(t.getDate() + 1);
+    next = prayers(t)[0];
+  }
+  if (waiting && now >= waiting && now - waiting < 60000) playAdhan();
+  waiting = next[1];
+  const s = Math.floor((next[1] - now) / 1000);
+  $('next').textContent = next[0];
+  $('count').textContent = [s / 3600, s / 60 % 60, s % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':');
+  $('date').textContent = now.toLocaleDateString('ar-EG-u-ca-islamic-umalqura', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('list').innerHTML = today.map(([name, t]) =>
+    `<div class="row ${name === next[0] ? 'now' : ''}"><b>${name}</b><span>${t.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' })}</span></div>`).join('');
+}
+setInterval(tick, 1000);
+tick();
+
+$('locate').onclick = () => {
+  if (!navigator.geolocation) { $('locate').textContent = 'تحديد الموقع غير متاح هنا'; return; }
+  navigator.geolocation.getCurrentPosition(p => {
+    pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+    save('pos', pos);
+    $('locate').textContent = 'تم تحديث موقعك';
+    tick(); qibla();
+  }, () => $('locate').textContent = 'تعذر تحديد الموقع، فعّل الإذن وحاول تاني');
+};
+if (localStorage.getItem('pos')) $('locate').textContent = 'موقعك المحفوظ (اضغط للتحديث)';
+
+/* الأذكار: أضف اللي تحبه بنفس الشكل [النص, العدد] */
+[['سبحان الله وبحمده', 100],
+ ['أستغفر الله وأتوب إليه', 100],
+ ['لا إله إلا الله وحده لا شريك له، له الملك وله الحمد، وهو على كل شيء قدير', 10],
+ ['بسم الله الذي لا يضر مع اسمه شيء في الأرض ولا في السماء وهو السميع العليم', 3]
+].forEach(([text, total]) => {
+  let left = total;
+  const b = document.createElement('button');
+  b.className = 'zikr';
+  const show = () => b.textContent = `${text} (${left})`;
+  b.onclick = () => { if (left) left--; b.classList.toggle('done', !left); show(); };
+  show();
+  $('azkarList').append(b);
+});
+
+/* القبلة */
+let bearing = 0;
+function qibla() {
+  const d = 39.8262 - pos.lng;
+  bearing = (Math.atan2(sin(d), cos(pos.lat) * tan(21.4225) - sin(pos.lat) * cos(d)) / R + 360) % 360;
+  $('angle').textContent = `القبلة على زاوية ${Math.round(bearing)}° من الشمال`;
+  $('arrow').style.transform = `rotate(${bearing}deg)`;
+}
+qibla();
+$('compass').onclick = async () => {
+  if (window.DeviceOrientationEvent?.requestPermission) await DeviceOrientationEvent.requestPermission();
+  const turn = e => {
+    const heading = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null);
+    if (heading == null) return;
+    $('arrow').style.transform = `rotate(${bearing - heading}deg)`;
+    $('hint').textContent = 'البوصلة شغالة، السهم بيشاور على القبلة';
+  };
+  addEventListener('deviceorientationabsolute', turn);
+  addEventListener('deviceorientation', turn);
+  $('hint').textContent = 'لو السهم ما اتحركش، افتح التطبيق في متصفح كروم';
+};
+
+/* السبحة */
+let count = load('count', 0);
+const paint = () => { $('beads').textContent = count; save('count', count); };
+$('beads').onclick = () => { count++; navigator.vibrate?.(30); paint(); };
+$('reset').onclick = () => { count = 0; paint(); };
+paint();
+</script>
+</body>
+</html>
